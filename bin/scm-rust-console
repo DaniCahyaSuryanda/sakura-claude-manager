@@ -1,0 +1,2 @@
+#!/usr/bin/env sh
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "F:\\Work Tools\\ClaudeCode\\scm-rust\\bin\\scm-rust.ps1" -Action "${1:-open}" "$@"
