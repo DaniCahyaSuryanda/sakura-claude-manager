@@ -2,6 +2,10 @@
 name = "scm-rust"
 version = "0.1.0"
 edition = "2021"
+description = "Sakura Claude Manager (Rust Edition): dashboard Windows untuk mengelola banyak sesi Claude Code lewat ConPTY dan WebSocket"
+documentation = "https://github.com/DaniCahyaSuryanda/sakura-claude-manager#readme"
+homepage = "https://github.com/DaniCahyaSuryanda/sakura-claude-manager"
+repository = "https://github.com/DaniCahyaSuryanda/sakura-claude-manager"
 
 [dependencies]
 tokio = { version = "1.38", features = ["full"] }

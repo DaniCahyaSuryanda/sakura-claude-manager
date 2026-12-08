@@ -93,6 +93,60 @@ Lalu buka [http://127.0.0.1:4788](http://127.0.0.1:4788).
 
 Server hanya bind ke `127.0.0.1`. Koneksi WebSocket divalidasi berdasarkan `Origin` (harus `127.0.0.1:<port>` atau `localhost:<port>`).
 
+### Autostart saat Windows logon
+
+Ada tiga cara. Pilih satu, jangan dipasang bersamaan karena port `4788` hanya bisa dipakai satu proses.
+
+#### Cara 1: Task Scheduler (disarankan, sudah ada scriptnya)
+
+Script `install-autostart.ps1` membuat scheduled task per-user `SakuraClaudeManager` yang jalan saat logon, tanpa perlu admin:
+
+```powershell
+cargo build --release
+.\install-autostart.ps1
+# mulai sekarang tanpa login ulang:
+Start-ScheduledTask -TaskName SakuraClaudeManager
+# cek task terpasang:
+Get-ScheduledTask -TaskName SakuraClaudeManager
+# hapus autostart:
+.\install-autostart.ps1 -Remove
+```
+
+Binary di luar folder repo? Tentukan path manual:
+
+```powershell
+.\install-autostart.ps1 -ExePath "D:\apps\scm-rust.exe"
+```
+
+#### Cara 2: Folder Startup manual
+
+1. Tekan `Win+R`, ketik `shell:startup`, Enter. Folder Startup Explorer terbuka.
+2. Klik kanan folder itu, pilih **New > Shortcut**.
+3. Isi lokasi dengan path binary, contoh `F:\Work Tools\ClaudeCode\scm-rust\target\release\scm-rust.exe`, lalu Next dan Finish.
+4. Hapus: hapus shortcut tersebut dari folder yang sama.
+
+Cara ini paling sederhana, tapi shortcut ikut terhapus kalau folder Startup dibersihkan oleh aplikasi cleaner.
+
+#### Cara 3: Registry `Run` per-user
+
+```powershell
+$exe = "F:\Work Tools\ClaudeCode\scm-rust\target\release\scm-rust.exe"
+Set-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name "SakuraClaudeManager" -Value "`"$exe`""
+# verifikasi:
+Get-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name SakuraClaudeManager
+# hapus:
+Remove-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name SakuraClaudeManager
+```
+
+Ganti `$exe` dengan path binary Anda.
+
+Catatan autostart:
+
+- Autostart berjalan dalam sesi user yang login. SCM tidak jalan sebelum login dan tidak berjalan sebagai service Windows.
+- Task Scheduler (`-AtLogOn`) menunggu sampai user login, lalu menjalankan binary. Folder Startup dan registry `Run` juga memakai konteks logon yang sama.
+- Kalau `scm-rust` sudah jalan manual, instance autostart gagal bind ke port `4788`. Hentikan dulu dengan `scm-rust stop`, atau biarkan instance lama yang dipakai.
+- Cek status setelah reboot/logon: `scm-rust status`, lalu buka <http://127.0.0.1:4788>.
+
 ### Konfigurasi port
 
 Port default `4788`. Override lewat environment variable `PORT`:
@@ -169,6 +223,9 @@ scm-rust/
 |-- tests/integration_test.rs
 |-- run.ps1               Build + jalankan dari root repo
 |-- register-path.ps1     Daftarkan bin/ ke PATH pengguna
+|-- install-autostart.ps1 Pasang/hapus autostart Task Scheduler saat logon
+|-- CHANGELOG.md          Catatan rilis per versi
+|-- CONTRIBUTING.md       Alur trunk-based development, versioning, tagging
 |-- Cargo.toml
 `-- Cargo.lock
 ```
@@ -183,6 +240,28 @@ cargo test --test integration_test -- --nocapture
 
 Test integrasi menjalankan server di ephemeral port dan memeriksa fallback UI statis, `/api/projects`, `/api/state`, `/api/fs-dirs`, create/delete bundle, rename alias, dan `/api/notify`. Pastikan `~/.claude-sessions` dan `~/.claude/projects` ada agar test `/api/projects` bisa menemukan isi (test mengasumsikan daftar proyek tidak kosong).
 
+## Pengembangan: trunk-based, versioning, dan rilis
+
+Branch `master` adalah trunk. Pengembangan dilakukan lewat short-lived branch lalu merge kembali ke `master`. Tidak ada branch `develop` atau `release/*` yang hidup lama. Aturan lengkap ada di [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Ringkasan alur:
+
+```powershell
+rtk git checkout master
+rtk git pull origin master
+rtk git checkout -b feat/nama-singkat-fitur
+# kerjakan perubahan, lalu:
+rtk cargo test --test integration_test -- --nocapture
+rtk git commit -m "feat: ..."
+rtk git push -u origin feat/nama-singkat-fitur
+# buka PR ke master, merge, hapus branch fitur
+```
+
+- Format commit mengikuti Conventional Commits: `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`, `release: vX.Y.Z`.
+- Versi mengikuti Semantic Versioning dan tercatat di `Cargo.toml` (`package.version`).
+- Setiap rilis memakai annotated tag `vX.Y.Z` dan dicatat di [CHANGELOG.md](CHANGELOG.md) mengikuti Keep a Changelog.
+- Rilis pertama repo ini adalah `v0.1.0`. Cara rilis versi berikutnya, termasuk langkah tag dan GitHub Release, ada di [CONTRIBUTING.md](CONTRIBUTING.md) bagian "Versioning dan tagging".
+
 ## Troubleshooting
 
 - **Dashboard tidak terbuka / port bentrok**: jalankan `scm-rust status`. Kalau belum jalan, ketik `scm-rust`. Kalau port 4788 dipakai aplikasi lain, set `PORT` ke nilai lain sebelum menjalankan binary langsung.
@@ -190,6 +269,7 @@ Test integrasi menjalankan server di ephemeral port dan memeriksa fallback UI st
 - **Sesi lama gagal di-resume**: SCM memeriksa file `~/.claude/projects/*/<session_id>.jsonl`. Kalau tidak ditemukan, sesi baru dimulai otomatis dengan pesan pemberitahuan di terminal.
 - **Build gagal di `-j 2`**: `run.ps1` dan `bin/scm-rust.ps1` membatasi jobs ke 2 supaya tidak membebani RAM saat build. Naikkan sendiri kalau mesin Anda kuat: `cargo build --release -j 6`.
 - **Toast tidak muncul**: notifikasi memakai Windows Toast API lewat PowerShell. Pastikan tidak diblokir mode Focus Assist / Do Not Disturb Windows.
+- **Autostart tidak jalan setelah reboot**: pastikan binary release masih ada di path task (`Get-ScheduledTask -TaskName SakuraClaudeManager`), task trigger-nya `AtLogOn`, dan tidak ada instance lama yang masih memegang port `4788`. Cek juga Task Scheduler > `SakuraClaudeManager` > tab History untuk error terakhir. Untuk folder Startup / registry `Run`, pastikan shortcut atau value `SakuraClaudeManager` masih ada dan menunjuk ke binary yang valid.
 
 ## Lisensi
 
